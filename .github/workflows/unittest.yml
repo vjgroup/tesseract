@@ -30,6 +30,11 @@ jobs:
           # alloc-dealloc-mismatch (llvm/llvm-project#59432). Disable that one
           # check for the clang job; it is a toolchain false positive.
           - { name: ubuntu-22.04-clang-unittest, os: ubuntu-22.04, cxx: clang++, cxxflags: '-g -O2 -fsanitize=address,undefined -stdlib=libc++', asan_options: 'alloc_dealloc_mismatch=0' }
+          # Build leptonica 1.80.0 from source: configure.ac declares it as the
+          # minimum supported version, but no Ubuntu release ships 1.80 or 1.81
+          # (20.04 has 1.79.0 and 22.04 has 1.82.0), so the packaged library
+          # never exercises the declared minimum.
+          - { name: ubuntu-24.04-gcc-unittest-lept180, os: ubuntu-24.04, cxx: g++, cxxflags: '-g -O2 -fsanitize=address,undefined', leptonica_version: 1.80.0 }
     steps:
     - uses: actions/checkout@v7
       with:
@@ -47,6 +52,20 @@ jobs:
            sudo apt-get update
            sudo apt-get install autoconf libleptonica-dev libpango1.0-dev -y
            sudo apt-get install cabextract -y
+
+    - name: Build and install leptonica from source
+      if: matrix.config.leptonica_version
+      run: |
+           sudo apt-get install libgif-dev libjpeg-dev libpng-dev libtiff-dev libwebp-dev -y
+           git clone --depth 1 --branch "${{ matrix.config.leptonica_version }}" https://github.com/DanBloomberg/leptonica "$RUNNER_TEMP/leptonica"
+           cd "$RUNNER_TEMP/leptonica"
+           ./autogen.sh
+           ./configure --prefix="$HOME/lept" --disable-static --disable-programs
+           make -j"$(getconf _NPROCESSORS_ONLN)"
+           make install
+           echo "PKG_CONFIG_PATH=$HOME/lept/lib/pkgconfig" >> "$GITHUB_ENV"
+           echo "LD_LIBRARY_PATH=$HOME/lept/lib" >> "$GITHUB_ENV"
+           test "$(PKG_CONFIG_PATH="$HOME/lept/lib/pkgconfig" pkg-config --modversion lept)" = "${{ matrix.config.leptonica_version }}"
 
     - name: Setup
       run: |
